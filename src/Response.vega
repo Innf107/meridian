@@ -1,34 +1,45 @@
-import std:IO/Posix (writeString)
+import internal:Internal (emptyArray)
+import std:IO/Posix as IO
 import std:Int
 import meridian:Socket (Socket)
 import meridian:Socket
 import std:Array
+import std:Stream(Stream)
 
 data Response = Response({
     headers : Array({ key : String, value : String }),
     status : Int,
     statusMessage : String,
     contentType : String,
-    body : String
+    body : Stream(UInt8)
 })
 
 sendResponse : (Socket, Response) -> ()
 sendResponse(Socket(fd), Response({headers, status, statusMessage, contentType, body})) = {
-    writeString(fd, "HTTP/1.1 ")
-    writeString(fd, Int.toString(status))
-    writeString(fd, " ")
-    writeString(fd, statusMessage)
-    writeString(fd, "\nContent-Type: ")
-    writeString(fd, contentType)
-    writeString(fd, "\n")
+    IO.writeString(fd, "HTTP/1.1 ")
+    IO.writeString(fd, Int.toString(status))
+    IO.writeString(fd, " ")
+    IO.writeString(fd, statusMessage)
+    IO.writeString(fd, "\nContent-Type: ")
+    IO.writeString(fd, contentType)
+    IO.writeString(fd, "\n")
     
     Array.for(headers, \{key, value} -> {
-        writeString(fd, key)
-        writeString(fd, ", ")
-        writeString(fd, value)
-        writeString(fd, "\n")
+        IO.writeString(fd, key)
+        IO.writeString(fd, ", ")
+        IO.writeString(fd, value)
+        IO.writeString(fd, "\n")
     })
-    writeString(fd, "\n")
-    writeString(fd, body)
+    IO.writeString(fd, "\n")
+    IO.writeStream(fd, body)
     Socket.close(fd)
 }
+
+html : Stream(UInt8) -> Response
+html(html) = Response ({
+    headers = emptyArray(),
+    status = 200,
+    statusMessage = "OK",
+    contentType = "text/html",
+    body = html
+})

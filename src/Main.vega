@@ -1,29 +1,29 @@
 import internal:Internal (intToInt32, emptyArray)
 import std:IO/Posix/FileDescriptor (stderr)
 import std:IO/Posix (print, printFD)
-import std:String (append)
+import std:String
 
 import meridian:Error (fatalError, handleNegative)
 import meridian:Socket (Socket, createTCP, bindTCP, listen, accept)
 import meridian:Parser (makeParser, parseRequest)
 import meridian:Request (Request)
-import meridian:Response (Response, sendResponse)
+import meridian:Response (Response)
+import meridian:Response
 import meridian:Meridian
+import meridian:Route
+import meridian:Route (Match, Handler, Wildcard)
 
 main : () -> ()
 main() = {
+    let routes = Route.fromPath(Handler(index))
+    -- let shadow routes = Route.insert(routes, Match("index.html", Handler(index)))
+
     Meridian.run({ 
         port = 3000u16, 
-        onRequest = \request -> {
-            Response({
-                headers = emptyArray(),
-                status = 200,
-                statusMessage = "OK",
-                body = "<h1>OMG IT WORKS</h1>",
-                contentType = "text/html"
-            })
-        }
+        on404 = Meridian.default404Handler,
+        routes = routes
     })
 }
 
-
+index : (Box(()), Request) -> Response
+index(_, _request) = Response.html(String.toByteStream("<h1>Index</h1>"))

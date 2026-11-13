@@ -1,0 +1,63 @@
+-- TODO: replace this module with a nice std HAMT implementation
+import std:String
+import std:Ordering (Ordering, Less, Equal, Greater)
+import std:Maybe (Maybe, Just, Nothing)
+
+-- should be abstract
+data StringMap(a)
+    = Empty
+    | Node({ left : StringMap(a), key : String, value : a, right : StringMap(a) })
+
+empty : forall a. () -> StringMap(a)
+empty() = Empty
+
+singleton : forall a. (String, a) -> StringMap(a)
+singleton(key, value) = Node({ 
+        left = Empty, 
+        key = key,
+        value = value,
+        right = Empty
+    })
+
+-- who needs balancing anyway
+insert : forall a. (StringMap(a), String, a) -> StringMap(a)
+insert(map, needle, toInsert) = match map {
+    Empty -> singleton(needle, toInsert)
+    Node({ left, key, value, right }) -> match String.compare(needle, key) {
+        Equal -> Node({ left=left, key=needle, value=toInsert, right=right })
+        Less -> Node({ left = insert(left, needle, toInsert), key=key, value=value, right=right })
+        Greater -> Node({ left = left, key=key, value=value, right=insert(right, needle, toInsert) })
+    }
+}
+
+lookup : forall a. (StringMap(a), String) -> Maybe(a)
+lookup(map, needle) = match map {
+    Empty -> Nothing
+    Node({ left, key, value, right }) -> match String.compare(needle, key) {
+        Equal -> Just(value)
+        Less -> lookup(left, needle)
+        Greater -> lookup(right, needle)
+    }
+}
+
+alter : forall a. (StringMap(a), String, Maybe(a) -> Maybe(a)) -> StringMap(a)
+alter(map, needle, f) = match map {
+    Empty -> match f(Nothing) {
+        Nothing -> Empty
+        Just(newValue) -> singleton(needle, newValue)
+    }
+    Node({ left, key, value, right }) -> match String.compare(needle, key) {
+        Less -> Node({ left=alter(left, needle, f), key=needle, value=value, right=right })
+        Greater -> Node({ left=left, key=needle, value=value, right=alter(right, needle, f) })
+        Equal -> match f(Just(value)) {
+            Nothing -> Empty
+            Just(newValue) -> Node({ left=left, key=key, value=newValue, right=right })
+        }
+    }
+}
+
+alterDefault : forall a. (StringMap(a), String, a, a -> Maybe(a)) -> StringMap(a)
+alterDefault(map, key, default, f) = alter(map, key, \actual -> match actual {
+    Nothing -> f(default)
+    Just(value) -> f(value)
+})

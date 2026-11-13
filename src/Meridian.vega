@@ -2,17 +2,22 @@ import internal:Internal (intToInt32, emptyArray)
 import std:IO/Posix/FileDescriptor (stderr)
 import std:IO/Posix (print, printFD)
 import std:String
+import std:Maybe (Just, Nothing)
+import std:Panic (panic)
 
 import meridian:Error (fatalError, handleNegative)
 import meridian:Socket (Socket, createTCP, bindTCP, listen, accept)
 import meridian:Parser (makeParser, parseRequest)
 import meridian:Request (Request)
-import meridian:Response (Response, sendResponse)
+import meridian:Response (Response)
+import meridian:Response
 import meridian:Meridian (run)
+import meridian:Route
+import meridian:Route(RouteTree)
 
 
-run : ({ port : UInt16, onRequest : Request -> Response }) -> ()
-run({ port, onRequest }) = {
+run : ({ port : UInt16, routes : RouteTree(Box(())), on404 : Request -> Response }) -> ()
+run({ port, routes, on404 }) = {
     let socket = createTCP()
     bindTCP(socket, port)
 
@@ -20,24 +25,35 @@ run({ port, onRequest }) = {
     listen(socket, backlog)
     printFD(stderr(), "listening on port 3000")
 
-    let loop() = {
+    loop go() -> {
         let connectionSocket = accept(socket)
         printFD(stderr(), "received a connection")
-        handleConnection(connectionSocket, onRequest)
+        handleConnection(connectionSocket, routes, on404)
         printFD(stderr(), "connection handled")
-        loop()
+        go()
     }
-    loop()
 }
 
-handleConnection : (Socket, Request -> Response) -> ()
-handleConnection(socket, onRequest) = {
+handleConnection : (Socket, RouteTree(Box(())), Request -> Response) -> ()
+handleConnection(socket, routes, on404) = {
     let parser = makeParser(socket)
     let request = parseRequest(parser)
     let Request({method, path, headers, body}) = request
     print(String.append(String.append(method, " "), path))
 
-    let response = onRequest(request)
-
-    sendResponse(socket, response)
+    let response = Route.execute(routes, request)
+    match response {
+        Nothing -> Response.sendResponse(socket, on404(request))
+        Just(shadow response) -> Response.sendResponse(socket, response)
+    }
 }
+
+default404Handler : Request -> Response
+default404Handler(Request(request)) =  Response({
+    headers = emptyArray(),
+    status = 404,
+    statusMessage = "Not Found",
+    body = String.toByteStream(String.append(String.append("<h1>404 Not Found</h1><p>Unable to access '", request.path), "'")),
+    contentType = "text/html"
+})
+
