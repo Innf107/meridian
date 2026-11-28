@@ -1,16 +1,16 @@
 import std:Maybe (Maybe, Just, Nothing)
-import meridian:StringMap
-import meridian:StringMap (StringMap)
 import meridian:Response (Response)
 import meridian:Request (Request)
 import std:Panic(panic)
+import std:Trie (Trie)
+import std:Trie
 import std:String
-import std:IO/Posix (print)
+import std:IO/Posix (print, printAll)
 
 data RouteTree((matches : Type(Boxed))) = RouteTree ({
     exactMatch : Maybe((matches, Request) -> Response),
     
-    subMatches : StringMap(RouteTree(matches)),
+    subMatches : Trie(RouteTree(matches)),
 
     wildcard : Maybe(RouteTree(Box((matches, String))))
 })
@@ -24,17 +24,17 @@ fromPath : forall (matchData : Type(Boxed)). Path(matchData) -> RouteTree(matchD
 fromPath(path) = match path {
     Match(segment, subPath) -> RouteTree({ 
         exactMatch = Nothing, 
-        subMatches = StringMap.singleton(segment, fromPath(subPath)),
+        subMatches = Trie.singleton(segment, fromPath(subPath)),
         wildcard = Nothing
     })
     Wildcard(subPath) -> RouteTree ({
         exactMatch = Nothing,
-        subMatches = StringMap.empty(),
+        subMatches = Trie.empty(),
         wildcard = Just(fromPath(subPath))
     })
     Handler(handler) -> RouteTree({
         exactMatch = Just(handler),
-        subMatches = StringMap.empty(),
+        subMatches = Trie.empty(),
         wildcard = Nothing
     })
 }
@@ -46,9 +46,9 @@ insert(RouteTree(tree), path) = match path {
         Just(_) -> panic("Duplicate handler for route")
     }
     Match(segment, subPath) -> {
-        let subMatches = StringMap.alter(tree.subMatches, segment, \subtree -> match subtree {
-            Nothing -> Just(fromPath(subPath))
-            Just(shadow subtree) -> Just(insert(subtree, subPath))
+        let subMatches = Trie.insertWith(tree.subMatches, segment, \subtree -> match subtree {
+            Nothing -> fromPath(subPath)
+            Just(shadow subtree) -> insert(subtree, subPath)
         })
         RouteTree({ subMatches=subMatches, exactMatch=tree.exactMatch, wildcard=tree.wildcard })
     }
@@ -62,15 +62,29 @@ insert(RouteTree(tree), path) = match path {
 }
 
 execute : (RouteTree(Box(())), Request) -> Maybe(Response)
-execute(tree, Request(request)) = executeWith(tree, Request(request), box(()), request.path)
+execute(tree, Request(request)) = {
+    let pathToProcess = String.trimPrefix({ prefix = "/", full = request.path })
+    print(pathToProcess)
+    executeWith(tree, Request(request), box(()), pathToProcess)
+}
+
+splitSegment : String -> Maybe ((String, String))
+splitSegment(path) = {
+    if String.isEmpty(path) then {
+        Nothing
+    } else match String.splitAtFirstByte(path, 47u8) { -- 47u8 = '/'
+        Nothing -> Just((path, ""))
+        Just((segment, rest)) -> Just((segment, rest))
+    }
+}
 
 executeWith : forall (matchData : Type(Boxed)). (RouteTree(matchData), Request, matchData, String) -> Maybe(Response)
-executeWith(RouteTree(tree), request, data_, path) = match String.splitAtFirstByte(path, 47u8) { -- '/' = 47u8
+executeWith(RouteTree(tree), request, data_, path) = match splitSegment(path) { -- '/' = 47u8
     Nothing -> match tree.exactMatch {
         Nothing -> Nothing
         Just(goal) -> Just(goal(data_, request))
     }
-    Just((segment, rest)) -> match StringMap.lookup(tree.subMatches, segment) {
+    Just((segment, rest)) -> match Trie.lookup(tree.subMatches, segment) {
         Just(next) -> executeWith(next, request, data_, rest)
         Nothing -> match tree.wildcard {
             Nothing -> Nothing
