@@ -5,7 +5,11 @@ import std:Panic(panic)
 import std:Trie (Trie)
 import std:Trie
 import std:String
+import std:Array
+import std:ArrayView
+import std:ArrayView (ArrayView)
 import std:IO/Posix (print, printAll)
+import std:IO/Posix as IO
 
 data RouteTree((matches : Type(Boxed))) = RouteTree ({
     exactMatch : Maybe((matches, Request) -> Response),
@@ -15,10 +19,23 @@ data RouteTree((matches : Type(Boxed))) = RouteTree ({
     wildcard : Maybe(RouteTree(Box((matches, String))))
 })
 
+empty : forall (matchData : Type(Boxed)). () -> RouteTree(matchData)
+empty() = RouteTree({
+    exactMatch = Nothing,
+    subMatches = Trie.empty(),
+    wildcard = Nothing
+})
+
 data Path((matches : Type(Boxed))) =
     | Match(String, Path(matches))
     | Wildcard(Path(Box((matches, String))))
     | Handler((matches, Request) -> Response)
+
+fromPathView : forall (matchData : Type(Boxed)). ArrayView(Path(matchData)) -> RouteTree(matchData)
+fromPathView(view) = ArrayView.foldl(view, empty(), \tree path -> insert(tree, path))
+
+fromPathArray : forall (matchData : Type(Boxed)). Array(Path(matchData)) -> RouteTree(matchData)
+fromPathArray(array) = fromPathView(Array.view(array))
 
 fromPath : forall (matchData : Type(Boxed)). Path(matchData) -> RouteTree(matchData)
 fromPath(path) = match path {
@@ -93,3 +110,28 @@ executeWith(RouteTree(tree), request, data_, path) = match splitSegment(path) { 
     }
 }
 
+static : forall (matchData : Type(Boxed)). (String, String) -> Path(matchData)
+static(urlPath, filePath) = match splitSegment(urlPath) {
+    Just((segment, rest)) -> Match(segment, static(rest, filePath))
+    Nothing -> Handler(\_ _ -> {
+        let contentType = if String.isSuffix({ full = filePath, suffix = ".html" }) then {
+            "text/html"
+        } else if String.isSuffix({ full = filePath, suffix = ".css" }) then {
+            "text/css"
+        } else if String.isSuffix({ full = filePath, suffix = ".png" }) then {
+            "image/png"
+        } else if String.isSuffix({ full = filePath, suffix = ".jpg"}) then {
+            "image/jpg"
+        } else {
+            "text/plain"
+        }
+        let body = IO.readFile(filePath)
+        Response({
+            headers = [],
+            status = 200,
+            statusMessage = "OK",
+            contentType = contentType,
+            body = body
+        })
+    })
+}
